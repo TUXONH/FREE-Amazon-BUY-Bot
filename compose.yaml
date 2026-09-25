@@ -1,0 +1,7 @@
+services:
+  captcha-server:
+    build: .
+    ports:
+      # Bind to localhost only so the server is not reachable from the network
+      - "127.0.0.1:8765:8000"
+    restart: unless-stopped
