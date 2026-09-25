@@ -1,107 +1,78 @@
-* Update: ***This Repository is no longer maintined. A completely new REST based tool for this is under development (August 2023)***
-<hr>
-<img src="resources/new_logo1.gif">
+# Amazon MX StockWatcher
 
-[![Discord](https://img.shields.io/discord/863863008329596968?color=%237289da%20&label=FOR%20SUPPORT%20AND%20FAQs%20%20%7C%20JOIN%20DISCORD&style=for-the-badge)](https://discord.gg/wkznBbgBFD)
+A Tampermonkey userscript that watches Amazon México product pages, alerts you and adds the item to the cart when it is in stock at or below a max price. **Checkout is always confirmed manually.**
 
+Fork of [kkapuria3/Best-Amazon-Bot](https://github.com/kkapuria3/Best-Amazon-Bot) (MIT), rewritten for `amazon.com.mx`.
+
+> Automating Amazon may violate its Terms of Service and can get your account flagged. Use at your own risk.
+
+## How it works
+
+| Page state | Action |
+|---|---|
+| In stock, price ≤ `maxPrice` | Beep + desktop notification, clicks **Agregar al carrito**, stops refreshing |
+| Pre-order, price ≤ `maxPrice` | Beep + notification only (reserve it manually) |
+| Out of stock / price above max | Reloads every 60–90 s (random jitter) |
+| Captcha interstitial ("Continuar a Compras") | Submits the form |
+| Image captcha | Solves it with the local captcha server; after 3 failures, alerts you to solve it manually |
+
+Once a product is added to the cart, the script stores an `added_<ASIN>` flag and stops watching it. Delete that value in the Tampermonkey script storage to watch it again.
+
+The script makes no external requests: the only network calls are to Amazon and to the local captcha server.
+
+## Requirements
+
+- [Tampermonkey](https://www.tampermonkey.net/) browser extension
+- Docker with Docker Compose (for the captcha server)
+
+## Setup
+
+### 1. Captcha server
+
+```sh
+docker compose up -d
 ```
 
-Please star my repo if this contribution helped you ! Its FREEE !
+The server listens on `http://127.0.0.1:8765` (localhost only). It exposes:
 
-Please Join Support & FAQ Discord if you have questions.
+- `GET /`: health check
+- `POST /solve` with `{"url": "<captcha image url>"}`: returns the solution as text. Only HTTPS URLs from Amazon image hosts (`*.ssl-images-amazon.com`, `*.media-amazon.com`) are accepted.
 
+Useful commands:
+
+```sh
+docker compose logs -f   # follow logs
+docker compose down      # stop
 ```
-# FREE Amazon Buy Bot — Open Source GPU/PS5/Xbox Bot
 
-## Description
+The image uses Python 3.11 because `amazoncaptcha` requires `pillow<9.6`, which does not build on Python 3.12+.
 
-FREE Amazon Buy Bot is an Add to Cart and Auto Checkout Bot. This auto buying bot can search **multiple** item repeatedly on the item page using `AMAZON_PRODUCT_ID`. Once the desired item is available it can add to cart and checkout very fast. This auto purchasing Bot works on browsers so it can run in all Operating Systems. It can run for multiple items simultaneously. It can bypass Amazon Captcha.
+### 2. Userscript
 
-"Running a bot can increase your success chances only ; but does not guarantee that you will successfully cart each time. If you do not agree, then please do not use this code."
+1. Create a new script in the Tampermonkey dashboard and paste the contents of [`free-amazon-bot.js`](free-amazon-bot.js).
+2. Edit the config at the top:
 
-## Getting Started
+   ```js
+   const PRODUCTS = [
+           { asin: "B0H77XNKKK", maxPrice: 3750 }, // price in MXN
+   ];
+   const REFRESH_SECONDS = 60;
+   ```
 
-1. Create a [github](https://github.com/login?return_to=%2Fkkapuria3) account. It always helps !
-2. Star this repository. Its FREE !
-3. Please follow me here if you like my contribution: [<img src="https://p.kindpng.com/picc/s/726-7262336_deadpool-logo-pixel-art-hd-png-download.png" width="25"/>](https://github.com/kkapuria3)
+3. Save. Allow notifications and the `localhost` connection when Tampermonkey asks.
 
-### Dependencies
+## Running
 
-#### 1. Browser Dependencies
+1. Make sure the captcha server is running (`docker compose ps`).
+2. Open `https://www.amazon.com.mx/dp/<ASIN>` and leave the tab open.
+3. Click once on the page: browsers block audio until the page gets a user interaction.
+4. When the bot adds the item, go to the cart and complete checkout yourself.
 
-1. Install [Tampermonkey Extention](https://www.tampermonkey.net/)
-2. Amazon Account 
-3. Please allow [Pop-Ups](https://www.isc.upenn.edu/how-to/configuring-your-web-browser-allow-pop-windows) for ```https://www.amazon.com/``` in your browser
+## Changelog
 
-#### 2. Local Dependencies
-
-1. Python 3.7+ in a Terminal. Please use [WSL2](https://docs.microsoft.com/en-us/windows/wsl/about) to run python. `gunicorn` does not run on powershell or cmd.
-
-### Installing
-
-#### 1. Browser Dependencies
-
-* Go to tampermonkey dashboard from broswer extension and create a new script
-* Delete all the contents and copy full code from [free-amazon-bot.js](https://raw.githubusercontent.com/kkapuria3/Amazon-Bot/main/free-amazon-bot.js)
-* Save the script
-
-#### 2. Local Dependencies
-* Clone this repository to a folder you like with command `git clone https://github.com/kkapuria3/Best-Amazon-Bot.git`
-* Navigate to location where you cloned this; using your favourite shell
-* Run `pip install -r requirements.txt`
-
-### Running Bot
-
-1. From your terminal, inside the cloned location run `gunicorn capcha_server:app`. It will look like this.
-
-<img src="resources/python_shell.gif">
-
-2. Go to [`http://localhost:8000/`](http://localhost:8000/) on your browser. And your browser will look like:
-
-<img src="resources/server_running.gif">
-
-3. Now go to our TamperMonkey script and Add the 10 digit Amazon item code in `AMAZON_PRODUCT_ID` array and respective cut-off price in `CUTOFF_ARRAY`
-
-<img src="resources/flags.gif">
-
-4. You are all set. Now navigate to your item page and you should see the bot work. 
-
-5. When you get captcha for first time you will get this prompt. You can click `Always Allow` or `Allow Once (might have to press everytime)` 
-
-<img src="resources/allow_permissions.gif">
-
-### Where to go from here / still not working ?
-
-* Join our discord community [here](https://discord.gg/UcxcyxS5X8)
-* Ask in #general-help channel if you have problems setting up. 
-* Drops alerts on our [discord](https://discord.gg/UcxcyxS5X8) are forwarded from multiple third-party telegrams.
-
-## Authors
-
-* [Karan Kapuria](https://kkapuria3.github.io/)
-
-<a href="https://www.buymeacoffee.com/kapuriakaran" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me A Coffee" style="height: 60px !important;width: 217px !important;" ></a>
-
-
-## Version History and Changelog
-
-* 1.0-beta - Runs only Testmode.
-* - Code is not complete commented.
-* - No support for Amazon Captcha (Soft Ban) - Future support with local flask server
-* - Dog Pages are not handled
-* 1.1-beta - Fixed Sellers Loop
-* - When in Sellers, Used items are not checked for
-* - Still No support for Amazon Captcha (Soft Ban) & Dog Pages
-* - More code commented
-* 2.0 - Fully Functional Bot with Local Gunicorn Server
-* - Using flask, gunicorn and amazoncapcha; we solve Amazon Captcha (Soft Ban)
-* - No autocheckout yet. *Will be released as minor update later.*
-* - Faster page reload on seller pages (4 Seconds)
-* - When cart is disabled with Dog Pages, it will refresh cart every 10 second
-* - When resellers are disabled, bot will show 0 items and refresh
-* - More code commented
-
+- **3.0**: Rewritten for amazon.com.mx. Stock watching with add-to-cart under a max price, pre-order alerts, captcha interstitial handling, local beep and notifications, no external assets. Captcha server fixed (duplicated filename in the image URL), restricted to Amazon image hosts, and dockerized.
+- **2.0**: Original bot for amazon.com with a local Gunicorn captcha server.
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE.md file for details
+MIT, see [LICENSE](LICENSE).
