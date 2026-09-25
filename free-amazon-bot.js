@@ -73,6 +73,16 @@ const NUMERIC_REGEXP = /[-]{0,1}[\d]*[.]{0,1}[\d]+/g;
 
 const RETRY_COUNT = 1
 
+// Local beep via Web Audio API (no external requests)
+function playAlert() {
+        const ctx = new AudioContext();
+        const osc = ctx.createOscillator();
+        osc.frequency.value = 880;
+        osc.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.5);
+}
+
 //________________________________________________________________________
 
 //                        MAIN CODE : CAPTCHA PAGES
@@ -83,8 +93,7 @@ if (document.getElementsByClassName("a-box a-alert a-alert-info a-spacing-base")
         console.log(document.getElementsByClassName("a-box a-alert a-alert-info a-spacing-base"))
         console.log('CAPCTHA PAGE')
 
-        var Oh_No_Its_Some_Captcha = new Audio("https://github.com/kkapuria3/BestBuy-GPU-Bot/blob/dev-v2.5-mem_leak_fix/resources/alert.mp3?raw=true");
-        Oh_No_Its_Some_Captcha.play()
+        playAlert()
 
         //"\n<img src=\"https://images-na.ssl-images-amazon.com/captcha/dddfleoy/Captcha_lkdgslujsl.jpg\">\n
 
@@ -135,13 +144,6 @@ for (let i = 0; i < PRODUCT_ARRAY.length; i++) {
         //____ BLACK ELEMENT :  ______
 
         function createFloatingBadge(mode, status, ht = 160) {
-                const iconUrl = "https://kkapuria3.github.io/images/KK.png";
-                const iconUrl1 = "https://i.pinimg.com/600x315/cd/28/16/cd28168e19f7fdf9c666edd083921129.jpg"
-                const iconUrl2 = "https://brandlogovector.com/wp-content/uploads/2020/07/Discord-Logo-Icon-Small.png"
-                const iconUrl3 = "https://img.icons8.com/cotton/2x/source-code.png"
-
-                const script = document.createElement('script');
-
                 const $container = document.createElement("div");
                 const $bg = document.createElement("div");
 
@@ -150,18 +152,10 @@ for (let i = 0; i < PRODUCT_ARRAY.length; i++) {
                 const $link2 = document.createElement("a");
                 const $link3 = document.createElement("a");
 
-                const $img = document.createElement("img");
-                const $img1 = document.createElement("img");
-                const $img2 = document.createElement("img");
-                const $img3 = document.createElement("img");
-
                 const $text = document.createElement("P");
                 const $BAGDE_BORDER = document.createElement("P");
                 const $mode = document.createElement("P");
                 const $status1 = document.createElement("P");
-
-                script.setAttribute('type', 'text/javascript');
-                script.setAttribute('src', 'https://cdn.jsdelivr.net/npm/brython@3.9.5/brython.min.js');
 
                 $link.setAttribute("href", "https://github.com/kkapuria3");
                 $link.setAttribute("target", "_blank");
@@ -179,10 +173,10 @@ for (let i = 0; i < PRODUCT_ARRAY.length; i++) {
                 $link3.setAttribute("target", "_blank");
                 $link3.setAttribute("title", "View Source Code");
 
-                $img.setAttribute("src", iconUrl);
-                $img1.setAttribute("src", iconUrl1);
-                $img2.setAttribute("src", iconUrl2);
-                $img3.setAttribute("src", iconUrl3);
+                $link.innerText = "GH";
+                $link1.innerText = "☕";
+                $link2.innerText = "DC";
+                $link3.innerText = "</>";
                 var MAIN_TITLE = ("Open Source Amazon-Bot v2.0   ◻️   TESTMODE: " + TESTMODE + "   ◻️   ITEM KEYWORD: " + AMAZON_PRODUCT_ID + "   ◻️   CUTOFF PRICE : " + CUTOFF_PRICE);
                 $BAGDE_BORDER.innerText = ("------------------------------------------------------------------------------------------------------------------------------------ ");
                 $text.innerText = MAIN_TITLE;
@@ -191,25 +185,16 @@ for (let i = 0; i < PRODUCT_ARRAY.length; i++) {
 
                 $container.style.cssText = "position:fixed;left:0;bottom:0;width:950px;height:" + ht + "px;background: black; border: 1px solid #FFF";
                 $bg.style.cssText = "position:absolute;left:-100%;top:0;width:60px;height:350px;background:#1111;box-shadow: 0px 0 10px #060303; border: 1px solid #FFF;";
-                $link.style.cssText = "position:absolute;display:block;top:11px;left: 10px; z-index:10;width: 30px;height:30px;border-radius: 1px;overflow:hidden;";
-                $link1.style.cssText = "position:absolute;display:block;top:40px;left: 0px; z-index:10;width: 50px;height:50px;border-radius: 0px;overflow:hidden;";
-                $link2.style.cssText = "position:absolute;display:block;top:70px;left: 0px; z-index:10;width: 50px;height:50px;border-radius: 0px;overflow:hidden;";
-                $link3.style.cssText = "position:absolute;display:block;top:118px;left: 12px; z-index:10;width: 25px;height:25px;border-radius: 0px;overflow:hidden;";
-                $img.style.cssText = "display:block;width:100%";
-                $img1.style.cssText = "display:block;width:100%";
-                $img2.style.cssText = "display:block;width:100%";
-                $img3.style.cssText = "display:block;width:100%";
+                $link.style.cssText = "position:absolute;display:block;top:11px;left: 10px; z-index:10;width: 30px;height:30px;border-radius: 1px;overflow:hidden;color:white;";
+                $link1.style.cssText = "position:absolute;display:block;top:40px;left: 0px; z-index:10;width: 50px;height:50px;border-radius: 0px;overflow:hidden;color:white;";
+                $link2.style.cssText = "position:absolute;display:block;top:70px;left: 0px; z-index:10;width: 50px;height:50px;border-radius: 0px;overflow:hidden;color:white;";
+                $link3.style.cssText = "position:absolute;display:block;top:118px;left: 12px; z-index:10;width: 25px;height:25px;border-radius: 0px;overflow:hidden;color:white;";
                 $text.style.cssText = "position:absolute;display:block;top:3px;left: 50px;background: transperant; color: white;";
                 $BAGDE_BORDER.style.cssText = "position:absolute;display:block;top:22px;left: 50px;background: transperant; color: green;";
                 $mode.style.cssText = "position:absolute;display:block;top:43px;left: 50px;background: transperant; color: white;";
                 $status1.style.cssText = "position:absolute;display:block;top:64px;left: 50px;background: transperant; color: white;";
                 //
                 //
-                $link.appendChild($img);
-                $link1.appendChild($img1);
-                $link2.appendChild($img2);
-                $link3.appendChild($img3);
-                $container.appendChild(script);
                 $container.appendChild($bg);
                 $container.appendChild($link);
                 $container.appendChild($link1);
@@ -352,8 +337,7 @@ for (let i = 0; i < PRODUCT_ARRAY.length; i++) {
                                 console.log('Buy Trigger')
                                 document.getElementsByClassName("a-button-input attach-dss-atc")[0].click();
                                 setTimeout(function() {
-                                        var soundData = new Audio("https://github.com/kkapuria3/BestBuy-GPU-Bot/blob/dev-v2.5-mem_leak_fix/resources/alert.mp3?raw=true");
-                                        soundData.play()
+                                        playAlert()
                                         document.getElementsByClassName("a-button-input")[1].click();
 
                                 }, 1000)
@@ -449,8 +433,7 @@ for (let i = 0; i < PRODUCT_ARRAY.length; i++) {
 // If on http://localhost:8000/, then play the sound and send test request. Check solution for test request in your terminal
 if (document.URL.includes('http://localhost:8000/')) {
 
-        var DA_TA_DA = new Audio("https://github.com/kkapuria3/Best-Amazon-Bot/blob/dev-v2.0/resources/dramatic-sound-effect.wav?raw=true");
-        DA_TA_DA.play()
+        playAlert()
 
 
         GM_xmlhttpRequest({
@@ -488,8 +471,7 @@ else if (document.getElementById('d').alt.includes('Dogs')) {
 // If Page is in Final Checkout Play the sound
 else if (document.URL.includes('/gp/buy/spc/handlers/')) {
 
-        var soundData1 = new Audio("https://github.com/kkapuria3/BestBuy-GPU-Bot/blob/dev-v2.5-mem_leak_fix/resources/alert.mp3?raw=true");
-        soundData1.play()
+        playAlert()
 
         setTimeout(function() {
 
@@ -529,8 +511,7 @@ else if (document.URL.includes('/gp/cart/')) {
 else if (document.URL.includes('huc')) {
         console.log(document.URL)
 
-        var soundData = new Audio("https://github.com/kkapuria3/BestBuy-GPU-Bot/blob/dev-v2.5-mem_leak_fix/resources/alert.mp3?raw=true");
-        soundData.play()
+        playAlert()
 
         setTimeout(function() {
 
