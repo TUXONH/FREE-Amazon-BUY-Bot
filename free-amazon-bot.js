@@ -1,522 +1,205 @@
 // ==UserScript==
-// @name     Amazon-RefreshNoBot
-// @include  https://www.amazon.com/*
-// @include  http://localhost:800*
-// @version      v2.0
-// @description  This aint bot, its RefreshNoBot
-// @author       Karan Kapuria
-// @grant        window.close
+// @name         Amazon-MX-StockWatcher
+// @match        https://www.amazon.com.mx/*
+// @version      v3.0
+// @description  Watches Amazon MX products, alerts and adds to cart when in stock under a max price. Checkout stays manual.
+// @author       Karan Kapuria (original), updated for amazon.com.mx
 // @grant        GM_setValue
 // @grant        GM_getValue
+// @grant        GM_notification
 // @grant        GM_xmlhttpRequest
-
-// Version Changelog
-// 1.0-beta - Runs only Testmode.
-// - Code is not complete commented.
-// - No support for Amazon Captcha (Soft Ban) - Future support with local flask server
-// - Dog Pages are not handled
-// 1.1-beta - Fixed Sellers Loop
-// - When in Sellers, Used items are not checked for
-// - Still No support for Amazon Captcha (Soft Ban) & Dog Pages
-// - More code commented
-// 2.0 - Fully Functional Bot with Local Gunicorn Server
-// - Using flask, gunicorn and amazoncapcha; we solve Amazon Captcha (Soft Ban)
-// - Faster page reload on seller pages (4 Seconds)
-// - When cart is disabled with Dog Pages, it will refresh cart every 10 second
-// - When resellers are disabled, bot will show 0 items and refresh
-// - No autocheckout yet. Will be released as minor update later.
-// - More code commented
-
+// @connect      localhost
 // ==/UserScript==
 
+// Version Changelog
+// 3.0 - Rewritten for amazon.com.mx
+// - Watches the product page on an interval and adds to cart when price <= maxPrice
+// - Pre-orders only alert (the buy-now button goes straight to checkout)
+// - Captcha pages are sent to the local captcha server (capcha_server.py);
+//   after MAX_CAPTCHA_ATTEMPTS failures it falls back to a manual alert
+// - Checkout is always confirmed manually
 
-/*
-
-
- █████╗ ███╗   ███╗ █████╗ ███████╗ ██████╗ ███╗   ██╗    ██████╗  ██████╗ ████████╗
-██╔══██╗████╗ ████║██╔══██╗╚══███╔╝██╔═══██╗████╗  ██║    ██╔══██╗██╔═══██╗╚══██╔══╝
-███████║██╔████╔██║███████║  ███╔╝ ██║   ██║██╔██╗ ██║    ██████╔╝██║   ██║   ██║
-██╔══██║██║╚██╔╝██║██╔══██║ ███╔╝  ██║   ██║██║╚██╗██║    ██╔══██╗██║   ██║   ██║
-██║  ██║██║ ╚═╝ ██║██║  ██║███████╗╚██████╔╝██║ ╚████║    ██████╔╝╚██████╔╝   ██║
-╚═╝  ╚═╝╚═╝     ╚═╝╚═╝  ╚═╝╚══════╝ ╚═════╝ ╚═╝  ╚═══╝    ╚═════╝  ╚═════╝    ╚═╝
-
-       “Make it work, make it right, make it fast.” – Kent Beck
-
-                                                                  */
 "use strict";
-//________________________________________________________________________
-
-//  CONSTANTS
-// [ Do not add/remove quotation marks when updating]
-//________________________________________________________________________
-
-//____ REQUIRED FLAGS : AMAZON ID & PRICE CUTOFF _________________________
-
-
-let PRODUCT_ARRAY = ["B08WM28PVH", "B096YM573B", "B096WM6JFS", "B096YMW2FS", "B09B1DGRH4"];
-const CUTOFF_ARRAY = [500, 500, 500, 500, 500]; // No quotes
-
-//____ REQUIRED FLAGS : TESTMODE OR BUY MODE _____________________________
-
-const TESTMODE = "Yes" // This flag is unused. Will be implemented in next release
-
 
 //________________________________________________________________________
 
-//                       MAIN CODE : DO NOT CHANGE
+//  CONFIG
 //________________________________________________________________________
 
-const PRODUCT_URL = document.URL
+const PRODUCTS = [
+        { asin: "B0H77XNKKK", maxPrice: 3750 }, // Pokémon TCG 30th Celebration UPC - Night (MXN)
+];
 
-const delay = ms => new Promise(res => setTimeout(res, ms));
-const NUMERIC_REGEXP = /[-]{0,1}[\d]*[.]{0,1}[\d]+/g;
+// Base refresh interval. A random jitter of up to 50% is added to each reload.
+const REFRESH_SECONDS = 60;
 
-const RETRY_COUNT = 1
+// Local captcha server (docker compose up -d)
+const CAPTCHA_SERVER_URL = "http://localhost:8765/solve";
+const MAX_CAPTCHA_ATTEMPTS = 3;
+
+//________________________________________________________________________
+
+//  HELPERS
+//________________________________________________________________________
+
+const PRICE_SELECTORS = [
+        "#corePrice_feature_div .a-price .a-offscreen",
+        "#corePriceDisplay_desktop_feature_div .a-price .a-offscreen",
+        "#buybox .a-price .a-offscreen",
+];
 
 // Local beep via Web Audio API (no external requests)
 function playAlert() {
-        const ctx = new AudioContext();
-        const osc = ctx.createOscillator();
-        osc.frequency.value = 880;
-        osc.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.5);
-}
-
-//________________________________________________________________________
-
-//                        MAIN CODE : CAPTCHA PAGES
-//________________________________________________________________________
-
-if (document.getElementsByClassName("a-box a-alert a-alert-info a-spacing-base").length > 0) {
-
-        console.log(document.getElementsByClassName("a-box a-alert a-alert-info a-spacing-base"))
-        console.log('CAPCTHA PAGE')
-
-        playAlert()
-
-        //"\n<img src=\"https://images-na.ssl-images-amazon.com/captcha/dddfleoy/Captcha_lkdgslujsl.jpg\">\n
-
-        var IMAGE_URL = document.getElementsByClassName("a-row a-text-center")[1].innerHTML.split('captcha/')[1]
-        var FIRST_ELEMENT = IMAGE_URL.split('/')[0]
-        var SECOND_ELEMENT_Raw = IMAGE_URL.split('/')[1]
-        var SECOND_ELEMENT = SECOND_ELEMENT_Raw.split('">')[0]
-        console.log(SECOND_ELEMENT)
-
-        const CAPTCHA_URL = 'http://localhost:8000/url/' + FIRST_ELEMENT + '/' + SECOND_ELEMENT
-        console.log(CAPTCHA_URL)
-        GM_xmlhttpRequest({
-                method: "POST",
-                url: CAPTCHA_URL,
-                onload: function(response) {
-
-                        console.log(response.response);
-                        GM_setValue(CAPTCHA_URL, response.response);
-
-
-                }
-        })
-
-
-        setTimeout(function() {
-
-                const SOLUTION = GM_getValue(CAPTCHA_URL);
-                document.getElementById("captchacharacters").value = SOLUTION
-                document.getElementsByClassName('a-button-text')[0].click()
-
-        }, 9000)
-
-
-
-
-}
-
-//________________________________________________________________________
-
-//                   MAIN CODE : ITEM PAGE OPERATIONS
-//________________________________________________________________________
-
-for (let i = 0; i < PRODUCT_ARRAY.length; i++) {
-
-        const AMAZON_PRODUCT_ID = PRODUCT_ARRAY[i]
-        const CUTOFF_PRICE = CUTOFF_ARRAY[i]
-
-        //____ BLACK ELEMENT :  ______
-
-        function createFloatingBadge(mode, status, ht = 160) {
-                const $container = document.createElement("div");
-                const $bg = document.createElement("div");
-
-                const $link = document.createElement("a");
-                const $link1 = document.createElement("a");
-                const $link2 = document.createElement("a");
-                const $link3 = document.createElement("a");
-
-                const $text = document.createElement("P");
-                const $BAGDE_BORDER = document.createElement("P");
-                const $mode = document.createElement("P");
-                const $status1 = document.createElement("P");
-
-                $link.setAttribute("href", "https://github.com/kkapuria3");
-                $link.setAttribute("target", "_blank");
-                $link.setAttribute("title", "RefreshNoBot");
-
-                $link1.setAttribute("href", "https://www.buymeacoffee.com/kapuriakaran");
-                $link1.setAttribute("target", "_blank");
-                $link1.setAttribute("title", "Buy Dev a Coffee");
-
-                $link2.setAttribute("href", "https://discord.gg/UcxcyxS5X8");
-                $link2.setAttribute("target", "_blank");
-                $link2.setAttribute("title", "Join Discord");
-
-                $link3.setAttribute("href", "https://www.buymeacoffee.com/kapuriakaran");
-                $link3.setAttribute("target", "_blank");
-                $link3.setAttribute("title", "View Source Code");
-
-                $link.innerText = "GH";
-                $link1.innerText = "☕";
-                $link2.innerText = "DC";
-                $link3.innerText = "</>";
-                var MAIN_TITLE = ("Open Source Amazon-Bot v2.0   ◻️   TESTMODE: " + TESTMODE + "   ◻️   ITEM KEYWORD: " + AMAZON_PRODUCT_ID + "   ◻️   CUTOFF PRICE : " + CUTOFF_PRICE);
-                $BAGDE_BORDER.innerText = ("------------------------------------------------------------------------------------------------------------------------------------ ");
-                $text.innerText = MAIN_TITLE;
-                $mode.innerText = mode;
-                $status1.innerText = status;
-
-                $container.style.cssText = "position:fixed;left:0;bottom:0;width:950px;height:" + ht + "px;background: black; border: 1px solid #FFF";
-                $bg.style.cssText = "position:absolute;left:-100%;top:0;width:60px;height:350px;background:#1111;box-shadow: 0px 0 10px #060303; border: 1px solid #FFF;";
-                $link.style.cssText = "position:absolute;display:block;top:11px;left: 10px; z-index:10;width: 30px;height:30px;border-radius: 1px;overflow:hidden;color:white;";
-                $link1.style.cssText = "position:absolute;display:block;top:40px;left: 0px; z-index:10;width: 50px;height:50px;border-radius: 0px;overflow:hidden;color:white;";
-                $link2.style.cssText = "position:absolute;display:block;top:70px;left: 0px; z-index:10;width: 50px;height:50px;border-radius: 0px;overflow:hidden;color:white;";
-                $link3.style.cssText = "position:absolute;display:block;top:118px;left: 12px; z-index:10;width: 25px;height:25px;border-radius: 0px;overflow:hidden;color:white;";
-                $text.style.cssText = "position:absolute;display:block;top:3px;left: 50px;background: transperant; color: white;";
-                $BAGDE_BORDER.style.cssText = "position:absolute;display:block;top:22px;left: 50px;background: transperant; color: green;";
-                $mode.style.cssText = "position:absolute;display:block;top:43px;left: 50px;background: transperant; color: white;";
-                $status1.style.cssText = "position:absolute;display:block;top:64px;left: 50px;background: transperant; color: white;";
-                //
-                //
-                $container.appendChild($bg);
-                $container.appendChild($link);
-                $container.appendChild($link1);
-                $container.appendChild($link2);
-                $container.appendChild($link3);
-                $container.appendChild($text);
-                $container.appendChild($BAGDE_BORDER);
-                $container.appendChild($mode);
-                $container.appendChild($status1)
-                return $container;
+        try {
+                const ctx = new AudioContext();
+                const osc = ctx.createOscillator();
+                osc.frequency.value = 880;
+                osc.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.5);
+        } catch (e) {
+                console.log("[StockWatcher] Audio blocked:", e);
         }
+}
 
-        //____ LOGIC :  ______
+function notify(text) {
+        playAlert();
+        document.title = "🔔 " + text;
+        GM_notification({ title: "Amazon MX StockWatcher", text: text, timeout: 0 });
+}
 
-        // If your product URL has the AMAZON_PRODUCT_ID, we will run this logic. Simple.
-
-        if (PRODUCT_URL.includes(AMAZON_PRODUCT_ID)) {
-                //____ BADGE UPDATE :  ______
-                var $badge = createFloatingBadge("Starting ..", "Init..");
+function showBadge(lines) {
+        let $badge = document.getElementById("stockwatcher-badge");
+        if (!$badge) {
+                $badge = document.createElement("div");
+                $badge.id = "stockwatcher-badge";
+                $badge.style.cssText = "position:fixed;left:0;bottom:0;z-index:99999;padding:8px 12px;background:black;color:white;border:1px solid #FFF;font:13px monospace;white-space:pre";
                 document.body.appendChild($badge);
-                $badge.style.transform = "translate(0, 0)"
-                //____ DEBUG :  ______
-                console.log('Detected Product ID: ' + AMAZON_PRODUCT_ID);
-                console.log('Cutoff Price: ' + CUTOFF_PRICE);
-
-                //____ Get Product Title :  ______
-                var Product_Title = document.getElementsByClassName("a-size-large product-title-word-break");
-                console.log(Product_Title[0].innerHTML)
-
-                // If URL contains 'aod_redir', means we are checking for Extra Sellers, we will try to parse extra sellers in here
-                if (location.href.includes('aod_redir')) {
-                        //____ BADGE UPDATE :  ______
-                        const $badge = createFloatingBadge('Extra Seller Offers Fetched | Checking offers ..', "Add to cart if price is below CUTOFF_PRICE ");
-                        document.body.appendChild($badge);
-                        $badge.style.transform = "translate(0, 0)"
-                        const PRICES_BADGE = [];
-                        console.log('START CHECKING SELLERS NOW ..')
-                        //____ TIMEOUT :  _____
-                        setTimeout(function() {
-
-                                console.log('Open extra sellers')
-                                //console.log(New_Sellers)
-
-
-                                // We are directly parsing all the sellers ADD TO CART BUTTONS
-                                var Seller_Buttons = document.getElementsByClassName("a-button-input");
-
-                                // We will loop over all the found buttons and then try to get ATC button where SELLER_PRICE is lower than CUTOFF_PRICE
-                                for (var i = 0; i < Seller_Buttons.length; i++) {
-
-                                        // Getting Seller Button Data
-                                        var SELLER_BUTTON_DATA = Seller_Buttons.item(i)
-
-                                        // Getting Seller Price from Outter HTML of button
-                                        var SELLER_PRICE = Seller_Buttons[i].outerHTML.match(NUMERIC_REGEXP).join('')
-                                        //console.log(SELLER_PRICE)
-
-                                        // If SELLER_PRICE is less than CUTOFF_PRICE and SELLER_PRICE is Greater than 0 (to eliminate pseudo buttons)
-                                        if (SELLER_PRICE < CUTOFF_PRICE && SELLER_PRICE > 0) {
-
-                                                const $badge = createFloatingBadge('PRICE MATCH FOUND..', SELLER_PRICE);
-                                                document.body.appendChild($badge);
-
-
-                                                setTimeout(function() {
-                                                        window.open("https://www.amazon.com/gp/cart/view.html", '_blank');
-                                                        window.close()
-
-                                                }, 2000)
-
-                                                // BUY WILL BE TRIGGERED HERE
-                                                console.log('LOW Price: ' + SELLER_PRICE + ' | ButtonID : ' + SELLER_BUTTON_DATA + ' | Button Number : ' + i + ' | Button TimeStamp' + Date.now() + '\n')
-                                                Seller_Buttons[i].click();
-
-
-                                                // If SELLER_PRICE IS HIGHER than CUTOFF_PRICE | Print the details to badge and move forward
-                                        } else if (SELLER_PRICE > CUTOFF_PRICE && SELLER_PRICE > 0 && SELLER_PRICE < (CUTOFF_PRICE + 2000)) {
-
-                                                //refresh
-                                                console.log('HIGH Price: ' + SELLER_PRICE + ' | ButtonID : ' + SELLER_BUTTON_DATA + ' | Button Number : ' + i + ' | Button TimeStamp' + Date.now() + '\n')
-                                                //console.log('Price is High')
-                                                var BADGE_SELLER_DETAILS = ' PRICE HIGHER | $:' + SELLER_PRICE + ' | BUTTON DATA : ' + SELLER_BUTTON_DATA + ' | BUTTON NUMBER : ' + i + ' | TIMESTAMP : ' + Date.now() + '◻️ ◻️ ◻️ ◻️ ◻️'
-                                                PRICES_BADGE.push(BADGE_SELLER_DETAILS)
-
-
-                                        }
-                                        // Count Total Valid SELLER_BUTTON
-                                        const TOTAL_ITEMS = 'Total Items : ' + PRICES_BADGE.length
-
-                                        // Change hieght of badge based on total items retrieved
-
-                                        if (i >= 11) {
-                                                const $badge = createFloatingBadge(TOTAL_ITEMS, PRICES_BADGE, 330);
-                                                document.body.appendChild($badge);
-                                                $badge.style.transform = "translate(0, 0)"
-                                        } else if (i > 6) {
-                                                const $badge = createFloatingBadge(TOTAL_ITEMS, PRICES_BADGE, 250);
-                                                document.body.appendChild($badge);
-                                                $badge.style.transform = "translate(0, 0)"
-                                        } else {
-                                                const $badge = createFloatingBadge(TOTAL_ITEMS, PRICES_BADGE);
-                                                document.body.appendChild($badge);
-                                                $badge.style.transform = "translate(0, 0)"
-                                        }
-
-
-                                }
-
-
-
-                        }, 4000)
-
-                        setTimeout(function() {
-                                location.href = "https://www.amazon.com/dp/" + AMAZON_PRODUCT_ID + "/"
-                        }, 6000)
-
-                        // MAIN PRODUCT PAGE OPERATIONS
-                        // If price exists in MAIN BUY BOX or NEW BUY BOX then check if its less than CUTOFF or else go to sellers page
-                } else if (document.getElementById("price_inside_buybox") || document.getElementById("newBuyBoxPrice")) {
-
-                        if (document.getElementById("price_inside_buybox")) {
-                                var Title_Price = document.getElementById("price_inside_buybox").innerHTML;
-                        }
-                        if (document.getElementById("newBuyBoxPrice")) {
-                                Title_Price = document.getElementById("newBuyBoxPrice").innerHTML;
-                        }
-
-                        // Parse the Title Price
-                        Title_Price = Title_Price.match(NUMERIC_REGEXP).join('')
-
-                        //console.log(Title_Price)
-                        var Title_Price1 = 'Title Price : ' + Title_Price
-                        const $badge = createFloatingBadge(Title_Price1, 'We will check resellers now ...');
-                        document.body.appendChild($badge);
-                        $badge.style.transform = "translate(0, 0)"
-
-
-                        if (Title_Price <= CUTOFF_PRICE) {
-
-                                console.log('Buy Trigger')
-                                document.getElementsByClassName("a-button-input attach-dss-atc")[0].click();
-                                setTimeout(function() {
-                                        playAlert()
-                                        document.getElementsByClassName("a-button-input")[1].click();
-
-                                }, 1000)
-
-
-                        } else {
-                                setTimeout(function() {
-                                        window.open("https://www.amazon.com/gp/offer-listing/" + AMAZON_PRODUCT_ID + "/ref=dp_olp_unknown_mbc", '_blank');
-                                        window.close()
-
-                                }, 3000)
-                        }
-
-
-                } else {
-
-                        const $badge = createFloatingBadge('Title Price Empty', "Lets check Resellers");
-                        document.body.appendChild($badge);
-                        $badge.style.transform = "translate(0, 0)"
-                        setTimeout(function() {
-                                console.log('timeout1');
-
-
-                                location.href = "https://www.amazon.com/gp/offer-listing/" + AMAZON_PRODUCT_ID + "/ref=dp_olp_unknown_mbc";
-                        }, 3000)
-
-
-
-                }
-
-
-                if (document.getElementById("outOfStock") && document.getElementsByClassName("aod-message-component") == null) {
-
-                        const $badge = createFloatingBadge('Title Price Empty', "Refreshing...");
-                        document.body.appendChild($badge);
-                        $badge.style.transform = "translate(0, 0)"
-                        setTimeout(function() {
-                                console.log('timeoutNull')
-
-                                setTimeout(function() {
-                                        console.log('timeout2');
-                                        location.href = "https://www.amazon.com/gp/offer-listing/" + AMAZON_PRODUCT_ID + "/"
-                                }, 2000)
-
-                                var Message = document.getElementsByClassName("a-text-bold aod-no-offer-normal-font")[0].innerHTML;
-                                console.log(Message)
-
-                                const $badge = createFloatingBadge('Checking Resellers', Message);
-                                document.body.appendChild($badge);
-                                $badge.style.transform = "translate(0, 0)"
-
-
-
-
-                        }, 5000)
-
-
-                }
-                // When no title price is found
-                if (document.getElementById("outOfStock") && document.getElementsByClassName("aod-message-component")) {
-
-                        const $badge = createFloatingBadge('Title Price Empty', "Refreshing...");
-                        document.body.appendChild($badge);
-                        $badge.style.transform = "translate(0, 0)"
-                        setTimeout(function() {
-                                console.log('timeout1')
-
-                                var Message = document.getElementsByClassName("a-text-bold aod-no-offer-normal-font")[0].innerHTML;
-                                console.log(Message)
-
-                                const $badge = createFloatingBadge('Checking Resellers', Message);
-                                document.body.appendChild($badge);
-                                $badge.style.transform = "translate(0, 0)"
-
-
-
-                        }, 5000)
-
-
-                }
-
-
         }
+        $badge.innerText = "Amazon MX StockWatcher v3.0\n" + lines.join("\n");
+}
 
+// "$3,749.00" -> 3749
+function parsePrice(text) {
+        const value = parseFloat(text.replace(/[^\d.]/g, ""));
+        return Number.isFinite(value) ? value : null;
+}
 
+function readPrice() {
+        for (const selector of PRICE_SELECTORS) {
+                const $el = document.querySelector(selector);
+                if ($el && $el.textContent.trim()) {
+                        return parsePrice($el.textContent);
+                }
+        }
+        return null;
+}
+
+function scheduleReload(product) {
+        const seconds = Math.round(REFRESH_SECONDS * (1 + Math.random() * 0.5));
+        setTimeout(() => {
+                location.href = "https://www.amazon.com.mx/dp/" + product.asin;
+        }, seconds * 1000);
+        return seconds;
+}
+
+function addedKey(asin) {
+        return "added_" + asin;
 }
 
 //________________________________________________________________________
 
-//                 MAIN CODE : LOCAL HOST TESTING
+//  CAPTCHA PAGE: solve with the local server, manual fallback
 //________________________________________________________________________
 
-// If on http://localhost:8000/, then play the sound and send test request. Check solution for test request in your terminal
-if (document.URL.includes('http://localhost:8000/')) {
+function captchaManualFallback(reason) {
+        notify("Captcha detected - solve it manually");
+        showBadge(["CAPTCHA: " + reason, "Solve it manually; watching resumes afterwards."]);
+}
 
-        playAlert()
+function solveCaptcha($form) {
+        const attempts = GM_getValue("captcha_attempts", 0);
+        const $img = $form.querySelector("img");
+        const $input = document.getElementById("captchacharacters");
 
+        if (attempts >= MAX_CAPTCHA_ATTEMPTS) {
+                return captchaManualFallback(attempts + " automatic attempts failed");
+        }
+        GM_setValue("captcha_attempts", attempts + 1);
+
+        // Interstitial without image: only a "Continuar a Compras" button
+        if (!$img && !$input) {
+                showBadge(["CAPTCHA interstitial detected. Continuing..."]);
+                return $form.submit();
+        }
+        if (!$img || !$input) {
+                return captchaManualFallback("captcha image or input not found");
+        }
+
+        showBadge(["CAPTCHA detected. Solving with local server (attempt " + (attempts + 1) + "/" + MAX_CAPTCHA_ATTEMPTS + ")..."]);
 
         GM_xmlhttpRequest({
                 method: "POST",
-                url: "http://localhost:8000/url/dddfleoy/Captcha_lkdgslujsl.jpg",
-                onload: function(response) {
+                url: CAPTCHA_SERVER_URL,
+                headers: { "Content-Type": "application/json" },
+                data: JSON.stringify({ url: $img.src }),
+                timeout: 30000,
+                onload: (response) => {
+                        const solution = response.responseText.trim();
+                        if (response.status !== 200 || !solution) {
+                                return captchaManualFallback("server answered " + response.status + " (" + solution + ")");
+                        }
+                        console.log("[StockWatcher] Captcha solution:", solution);
+                        $input.value = solution;
+                        $form.submit();
+                },
+                onerror: () => captchaManualFallback("captcha server not reachable at " + CAPTCHA_SERVER_URL),
+                ontimeout: () => captchaManualFallback("captcha server timed out"),
+        });
+}
 
-                        console.log(response.response);
-                        GM_setValue('TEST_RESPONSE', response.response);
+const $captchaForm = document.querySelector('form[action*="validateCaptcha"]');
 
-
-                }
-        })
+if ($captchaForm) {
+        solveCaptcha($captchaForm);
 }
 
 //________________________________________________________________________
 
-//                        MAIN CODE : DOG PAGES
-//________________________________________________________________________
-else if (document.getElementById('d').alt.includes('Dogs')) {
-
-        console.log('Dogs of Amazon')
-        setTimeout(function() {
-
-                location.href = 'https://www.amazon.com/gp/cart/view.html'
-
-        }, 10000)
-
-
-}
+//  PRODUCT PAGE
 //________________________________________________________________________
 
-//                 MAIN CODE : FINAL CHECKOUT PAGE
-//________________________________________________________________________
-// If Page is in Final Checkout Play the sound
-else if (document.URL.includes('/gp/buy/spc/handlers/')) {
+else {
+        // Any non-captcha page means the last captcha (if any) was accepted
+        GM_setValue("captcha_attempts", 0);
 
-        playAlert()
+        const product = PRODUCTS.find((p) => location.pathname.includes("/dp/" + p.asin));
 
-        setTimeout(function() {
+        if (product) {
+                const price = readPrice();
+                const $addToCart = document.querySelector('input#add-to-cart-button[name="submit.add-to-cart"]');
+                const $buyNow = document.getElementById("buy-now-button");
+                const priceText = price === null ? "n/a" : "$" + price;
+                const header = "ASIN: " + product.asin + " | MAX: $" + product.maxPrice + " | PRICE: " + priceText;
 
+                console.log("[StockWatcher]", header);
 
-        }, 10000)
-
-
-}
-// On Cart Page, check if any item in cart. It can be any item. Page will redirect to Final Checkout.
-else if (document.URL.includes('/gp/cart/')) {
-
-        setTimeout(function() {
-
-                if (document.getElementsByClassName("a-size-medium a-color-base sc-price sc-white-space-nowrap").length > 0) {
-
-                        location.href = 'https://www.amazon.com/gp/buy/spc/handlers/display.html?hasWorkingJavascript=1'
-
-                } else if (document.getElementById("g").innerHTML.includes('ref=cs_503_link') == true) {
-
-
-                        console.log('Amazon 503 Cart error. Lets try cart again in 5 seconds')
-                        setTimeout(function() {
-                                location.href = 'https://www.amazon.com/gp/cart/view.html'
-                        }, 5000)
-
-
+                if (GM_getValue(addedKey(product.asin), false)) {
+                        // Already added in a previous run: stop refreshing to avoid adding it again.
+                        showBadge([header, "Already added to cart. Delete the '" + addedKey(product.asin) + "' value in Tampermonkey to watch again."]);
+                } else if (price !== null && price <= product.maxPrice && $addToCart) {
+                        GM_setValue(addedKey(product.asin), true);
+                        notify("In stock for $" + price + " - adding to cart");
+                        showBadge([header, "IN STOCK. Adding to cart... Confirm checkout manually."]);
+                        $addToCart.click();
+                } else if (price !== null && price <= product.maxPrice && $buyNow) {
+                        // Pre-order: only "buy now" exists and it goes straight to checkout, so alert only.
+                        notify("Pre-order available for $" + price + " - reserve it manually");
+                        showBadge([header, "PRE-ORDER available. Reserve it manually."]);
                 } else {
-
-                        console.log('Empty Cart')
+                        const status = price !== null && price > product.maxPrice ? "Price above max" : "Out of stock";
+                        const seconds = scheduleReload(product);
+                        showBadge([header, status + ". Refreshing in " + seconds + "s..."]);
                 }
-
-        }, 10000)
-
-
-}
-// On Pseudo Cart Page from Title Price ATC, check if any item in cart. It can be any item. Page will redirect to Final Checkout.
-else if (document.URL.includes('huc')) {
-        console.log(document.URL)
-
-        playAlert()
-
-        setTimeout(function() {
-
-
-
-        }, 3000)
-
+        }
 }
